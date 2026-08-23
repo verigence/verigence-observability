@@ -173,7 +173,7 @@ Use the rule:
 
 Only meaningful operational milestones, for example:
 
-- booking/delivery processing operation accepted;
+- Journey/Booking/Delivery operation accepted or completed;
 - evidence/document accepted for processing;
 - DI processing completed;
 - important audit/review lifecycle transition;
@@ -185,12 +185,14 @@ Do not include business field values.
 
 - retry scheduled;
 - dependency degradation;
+- Journey processing is stalled or needs technical intervention;
 - expected operational denial worth investigation;
 - telemetry drop/backpressure condition, rate-limited.
 
 ### Log at ERROR
 
 - unexpected request failure;
+- Journey operation failed for technical reasons;
 - final worker/job failure;
 - unrecovered dependency failure;
 - data/persistence failure requiring diagnosis.
@@ -261,7 +263,7 @@ DEV Phase 1 starts with **100% trace capture** while telemetry volume is low. Sa
 
 Metrics are low-cardinality aggregates only.
 
-Initial metrics:
+Initial technical metrics:
 
 ```text
 request count
@@ -275,6 +277,28 @@ dependency calls/duration/errors
 runtime/process health
 telemetry dropped/export failures
 ```
+
+Initial Journey-health aggregates SHALL also be available from governed Audit Core state/events without making `journey_id` a metric label:
+
+```text
+journeys_started
+journey_operations_completed
+journey_operations_failed
+journeys_stalled_or_stuck
+journeys_needing_attention
+journeys_with_open_audit_flags
+```
+
+Allowed bounded Journey metric dimensions include, where useful:
+
+```text
+stage = BOOKING | DELIVERY
+outcome
+failure_category
+business_status / audit_state from governed bounded vocabularies
+```
+
+`journeys_needing_attention` and `journeys_with_open_audit_flags` are business-operational conditions, not automatically technical failures or paging incidents.
 
 Never use these as metric labels:
 
@@ -294,9 +318,59 @@ phone
 
 ---
 
-## 10. Operator experience
+## 10. Journey health semantics
 
-The primary Phase 1 dashboard is **Transaction Explorer**, not an infrastructure wallboard.
+Journey monitoring is a core Phase 1 capability.
+
+Observability MUST distinguish the following:
+
+### Technical Journey failure — alert-worthy
+
+A Journey operation fails because the platform cannot perform an intended operation, for example:
+
+- unexpected 5xx/persistence failure tied to a Journey;
+- DI/evidence dependency prevents required Journey processing;
+- unrecovered workflow/integration failure;
+- Journey remains technically stalled beyond an agreed threshold.
+
+These contribute to the Journey-health monitor.
+
+### Business/audit condition — visible, not automatically an incident
+
+Examples:
+
+- `NEEDS_ATTENTION`;
+- open Audit Flags;
+- duplicate Booking decision;
+- legitimate cancellation/no-delivery outcome;
+- document answer `NO` where the business process permits it.
+
+These are displayed on Journey Operations but MUST NOT be counted as a technical system failure unless the authoritative domain event/state explicitly identifies a technical failure.
+
+### Source of truth
+
+Audit Core remains authoritative for Journey business state. Observability SHALL consume governed state/events and SHALL NOT independently redefine whether a Journey is complete, cancelled, duplicated, flagged, or otherwise in a business state.
+
+A Journey-related telemetry event SHOULD carry:
+
+```text
+journey_id
+stage
+correlation_id
+trace_id
+user_id / actor_id when applicable
+operation
+outcome
+failure_category / error_code when failed
+business_status when safe/useful
+audit_state when safe/useful
+```
+
+---
+
+## 11. Operator experience
+
+The primary Phase 1 experience is business-transaction-first, not an infrastructure wallboard.
 
 An operator SHALL be able to search by:
 
@@ -311,29 +385,44 @@ error_code
 
 and move from the business context to the exact failing service/span.
 
-Initial dashboard set is deliberately limited to:
+Initial dashboard/views are deliberately limited to three:
 
 1. **Transaction Explorer** — search/drill-down across user, Journey, evidence, correlation and trace.
-2. **Platform Health** — availability, rate, errors, p50/p95/p99 latency and dependencies.
-3. **Document Processing** — DI throughput, latency, retries, failures and stuck/backlog work.
+2. **Journey & Document Operations** — Journey started/completed/failed/stalled/needs-attention/open-flags plus DI throughput, failures, retries, latency and backlog.
+3. **Platform Health** — availability, rate, errors, p50/p95/p99 latency, dependencies and running versions.
 
-Do not create dashboards merely because telemetry exists.
-
----
-
-## 11. Initial monitors
-
-To stay within the free Personal-plan monitor allowance, start with only three actionable monitors:
-
-1. sustained service readiness/5xx failure;
-2. DI processing failure or stuck-work threshold;
-3. sustained dependency/error spike across critical services.
-
-Expected 4xx responses and individual business-rule denials do not page operators.
+This combines Journey and DI operational health in one business-processing view rather than creating many startup dashboards.
 
 ---
 
-## 12. Phase 1 implementation sequence
+## 12. Initial monitors
+
+To stay within the free Personal-plan allowance, Phase 1 uses exactly three actionable monitors, in business-priority order:
+
+1. **Journey Processing Health**
+   - technical Journey operation failure count/rate;
+   - stalled/stuck Journey threshold once the operational threshold is baselined;
+   - drill-down must expose `journey_id`, `correlation_id`, stage, first failing service and error code through related logs/traces.
+
+2. **DI Processing Health**
+   - document-processing final failure rate/count;
+   - stuck/backlog/oldest-pending threshold;
+   - repeated retries or provider degradation when it threatens Journey processing.
+
+3. **Critical Platform Health**
+   - sustained readiness failure;
+   - sustained 5xx/error-rate increase across critical services;
+   - critical dependency outage when it materially affects platform transactions.
+
+Expected 4xx responses, ordinary audit flags, `NEEDS_ATTENTION`, legitimate cancellation/duplicate/no-delivery outcomes and individual business-rule denials do not page operators by themselves.
+
+Dependency spikes remain visible in traces/Platform Health and are promoted to the critical platform monitor only when they create material transaction impact. This avoids consuming a free monitor slot for noise that is already diagnosable from the failing Journey/DI trace.
+
+Exact alert thresholds are intentionally not invented here. They SHALL be baselined from initial DEV/UAT operating data so Verigence does not create noisy alerts from arbitrary numbers.
+
+---
+
+## 13. Phase 1 implementation sequence
 
 Keep implementation small:
 
@@ -359,6 +448,8 @@ Web/Cloudflare -> Audit Core -> DI API -> DI Worker
 
 Prove search by `correlation_id`, `journey_id`, `evidence_id` and `user_id`.
 
+Also prove that Journey and DI health aggregates can be derived without high-cardinality metric labels.
+
 ### Step 3 — Security
 
 Add the same contract to Security so authentication/authorization participates in the trace/correlation chain.
@@ -371,7 +462,7 @@ Do not add self-hosted observability infrastructure in Phase 1.
 
 ---
 
-## 13. Phase 1 Definition of Done
+## 14. Phase 1 Definition of Done
 
 The implementation is acceptable when all are true:
 
@@ -381,15 +472,18 @@ The implementation is acceptable when all are true:
 - logs link to active traces;
 - async DI work preserves correlation and links traces correctly;
 - meaningful error code/failure stage identifies the first failing service;
+- Journey Operations shows started/completed/failed/stalled/needs-attention/open-flag aggregates without treating valid business outcomes as technical failures;
+- Journey Processing Health monitor can identify a failing/stalled Journey and drill down to the relevant correlation/trace;
+- DI Processing Health monitor identifies final processing failures and stuck work;
 - backend outage of Axiom does not fail the representative business transaction;
 - queues/buffers remain bounded during outage testing;
 - no prohibited business/PII values are found in telemetry tests;
-- three dashboards are sufficient to diagnose the representative scenarios;
+- the three initial dashboard/views are sufficient to diagnose the representative scenarios;
 - telemetry usage remains within the agreed free-tier envelope or an explicit cost decision is made.
 
 ---
 
-## 14. Change control
+## 15. Change control
 
 This is the frozen Phase 1 implementation design.
 
