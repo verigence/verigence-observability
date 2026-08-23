@@ -12,10 +12,13 @@ Read in this order:
 2. **Phase 1 runtime design — authoritative implementation decision**  
    `docs/OBSERVABILITY_PHASE1_RUNTIME_DESIGN_v1.0.md` (`VOBS-DES-001`)
 
-3. **Logging/telemetry implementation template — detailed implementation guidance**  
+3. **Web Support Reference contract — correlation ID visible to users/operators**  
+   `docs/OBSERVABILITY_WEB_SUPPORT_REFERENCE_v1.0.md` (`VOBS-WEB-001`)
+
+4. **Logging/telemetry implementation template — detailed implementation guidance**  
    `docs/OBSERVABILITY_LOGGING_TELEMETRY_TEMPLATE_v1.0.md` (`VOBS-STD-001`)
 
-4. **Troubleshooting standard — operational guidance**  
+5. **Troubleshooting standard — operational guidance**  
    `docs/OBSERVABILITY_TROUBLESHOOTING_STANDARD_v1.0.md` (`VOBS-OPS-001`)
 
 `BASELINE_MANIFEST.md` records the current governance state.
@@ -44,6 +47,12 @@ Observability is **best-effort operational telemetry** and is never a required d
 - Use batch export and bounded queues.
 - If telemetry is unavailable or the queue is full, drop telemetry rather than block the transaction.
 - Authoritative Security/DI/Audit Core records remain in their owning domain services.
+
+## Web Support Reference
+
+For each material logical user action, Web uses one `correlation_id`, propagates it as `X-Correlation-ID`, and exposes the same value as a user-visible **Reference** on failures and important transaction confirmations.
+
+There is no separate support-ID mapping. The value shown/copyable in Web is the same identifier searched in Axiom.
 
 ## Phase 1 operator goal
 
